@@ -1,0 +1,29 @@
+{
+  "name": "claude-switcher",
+  "version": "1.0.0",
+  "description": "Discord-style fast multi-account switcher for claude.ai",
+  "main": "main.js",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "com.local.claudeswitcher",
+    "productName": "Claude Account Switcher",
+    "files": ["main.js", "index.html", "package.json"],
+    "win": { "target": "nsis", "signAndEditExecutable": false },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "artifactName": "ClaudeAccountSwitcher-Setup.exe"
+    }
+  }
+}

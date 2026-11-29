@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Claude Account Switcher</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;display:flex;height:100vh;background:#1e1f22;font-family:system-ui,sans-serif;color:#fff;overflow:hidden}
+#bar{width:72px;display:flex;flex-direction:column;align-items:center;padding:12px 0;gap:8px;overflow-y:auto;flex:none}
+.acc{position:relative;width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:20px;cursor:pointer;transition:border-radius .15s;flex:none;user-select:none}
+.acc:hover,.acc.on{border-radius:16px}
+.acc.on::before{content:"";position:absolute;left:-12px;width:5px;height:32px;background:#fff;border-radius:0 4px 4px 0}
+.badge{position:absolute;right:-4px;bottom:-4px;background:#f23f42;border-radius:10px;min-width:20px;padding:0 5px;font-size:12px;text-align:center;border:3px solid #1e1f22;line-height:14px}
+#add{background:#313338;color:#23a559;font-size:28px;font-weight:400}
+#add:hover{background:#23a559;color:#fff}
+#main{flex:1;position:relative;background:#2b2d31;border-radius:12px 0 0 0;overflow:hidden}
+webview{position:absolute;inset:0;width:100%;height:100%}
+#empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#949ba4;font-size:18px;text-align:center;line-height:1.6}
+#modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:9}
+#box{background:#313338;padding:24px;border-radius:10px;width:340px}
+#box h3{margin:0 0 12px}
+#box input{width:100%;padding:10px;border-radius:6px;border:0;background:#1e1f22;color:#fff;font-size:15px;outline:none}
+#box .row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+#box button{border:0;border-radius:6px;padding:8px 16px;cursor:pointer;color:#fff;background:#4e5058}
+#box button.ok{background:#5865f2}
+</style></head>
+<body>
+<div id="bar"></div>
+<div id="main"><div id="empty">Click <b>+</b> on the left to add your first Claude account.<br>Shortcuts: Ctrl+1…9, Ctrl+Tab</div></div>
+<div id="modal"><div id="box"><h3>New account</h3>
+<input id="nm" placeholder="Account name (e.g. Personal, Work)" maxlength="20">
+<div class="row"><button id="cancel">Cancel</button><button class="ok" id="ok">Add</button></div></div></div>
+
+<script>
+const { ipcRenderer } = require('electron');
+const UA = navigator.userAgent.replace(/ Electron\/\S+/, '').replace(/ claude-switcher\/\S+/, '');
+const COLORS = ['#5865f2','#eb459e','#23a559','#f0b132','#ed4245','#00a8fc','#9b59b6'];
+let accs = JSON.parse(localStorage.accs || '[]');
+let cur = localStorage.cur || null;
+const unread = {}, views = {};
+const bar = document.getElementById('bar'), main = document.getElementById('main'), empty = document.getElementById('empty');
+
+const save = () => { localStorage.accs = JSON.stringify(accs); localStorage.cur = cur || ''; };
+
+function mkView(a) {
+  const w = document.createElement('webview');
+  w.setAttribute('src', 'https://claude.ai/');
+  w.setAttribute('partition', 'persist:' + a.id);
+  w.setAttribute('useragent', UA);
+  w.style.display = 'none';
+  w.addEventListener('page-title-updated', e => {
+    const m = null;
+    unread[a.id] = m ? +m[1] : 0;
+    const em = e.title.match(/[\w.+-]+@[\w.-]+\.\w+/);
+    if (em && a.email !== em[0]) { a.email = em[0]; save(); }
+    render();
+  });
+  w.addEventListener('new-window', e => require('electron').shell.openExternal(e.url));
+  main.appendChild(w);
+  views[a.id] = w;
+}
+
+function render() {
+  bar.innerHTML = '';
+  accs.forEach((a, i) => {
+    const d = document.createElement('div');
+    d.className = 'acc' + (a.id === cur ? ' on' : '');
+    d.style.background = a.color;
+    d.title = `${a.name}${a.email ? ' – ' + a.email : ''} (Ctrl+${i + 1})`;
+    d.textContent = a.name[0].toUpperCase();
+    if (unread[a.id]) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = unread[a.id]; d.appendChild(b); }
+    d.onclick = () => select(a.id);
+    d.oncontextmenu = e => {
+      e.preventDefault();
+      if (confirm(`"${a.name}" will be removed from the list. Continue?`)) remove(a.id);
+    };
+    bar.appendChild(d);
+  });
+  const add = document.createElement('div');
+  add.id = 'add'; add.className = 'acc'; add.textContent = '+'; add.title = 'Add account';
+  add.onclick = openModal;
+  bar.appendChild(add);
+  Object.entries(views).forEach(([id, v]) => v.style.display = id === cur ? 'flex' : 'none');
+  empty.style.display = accs.length ? 'none' : 'flex';
+}
+
+function select(id) { if (!views[id]) mkView(accs.find(a => a.id === id)); cur = id; save(); render(); }
+
+function remove(id) {
+  views[id].remove(); delete views[id];
+  accs = accs.filter(a => a.id !== id);
+  if (cur === id) cur = accs[0] ? accs[0].id : null;
+  save(); render();
+}
+
+function openModal() {
+  document.getElementById('modal').style.display = 'flex';
+  const i = document.getElementById('nm'); i.value = ''; i.focus();
+}
+function closeModal() { document.getElementById('modal').style.display = 'none'; }
+function addAcc() {
+  const name = document.getElementById('nm').value.trim() || 'Account ' + (accs.length + 1);
+  const a = { id: 'a' + Date.now(), name, color: COLORS[accs.length % COLORS.length] };
+  accs.push(a); select(a.id); closeModal();
+}
+document.getElementById('ok').onclick = addAcc;
+document.getElementById('cancel').onclick = closeModal;
+document.getElementById('nm').onkeydown = e => { if (e.key === 'Enter') addAcc(); if (e.key === 'Escape') closeModal(); };
+
+ipcRenderer.on('switch', (_, i) => { if (accs[i]) select(accs[i].id); });
+ipcRenderer.on('next', () => {
+  if (!accs.length) return;
+  const i = accs.findIndex(a => a.id === cur);
+  select(accs[(i + 1) % accs.length].id);
+});
+
+if (!accs.find(a => a.id === cur)) cur = accs[0] ? accs[0].id : null;
+if (cur) select(cur); else render();
+</script>
+</body></html>
